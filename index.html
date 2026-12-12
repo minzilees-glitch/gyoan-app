@@ -227,6 +227,21 @@
     font-size: 16px;
     min-height: 52px;
   }
+  .page-edit > .extra .hint {
+    margin: 6px 0 0;
+    font-size: 13px;
+    line-height: 1.35;
+  }
+  .page-edit > .extra .status {
+    margin-top: 4px;
+    min-height: 0;
+  }
+  .page-edit > .extra .status:empty {
+    display: none;
+  }
+  .page-edit > .extra + .field {
+    margin-top: 8px;
+  }
   .page-edit > .subbox:first-child .field { margin-top: 0; }
   .btn {
     width: 100%;
@@ -293,28 +308,51 @@
     position: fixed; inset: 0; z-index: 40;
     background: rgba(28, 22, 18, .55);
     display: flex; align-items: center; justify-content: center;
-    padding: 16px;
+    padding: 12px;
   }
   .ocr-modal-panel {
-    width: min(920px, 100%);
-    max-height: min(92vh, 980px);
+    width: min(520px, 100%);
+    max-height: min(78vh, 720px);
     overflow: auto;
     background: #fff;
-    border-radius: 18px;
-    padding: 16px;
+    border-radius: 16px;
+    padding: 14px;
     box-shadow: 0 18px 50px rgba(0,0,0,.25);
   }
-  .ocr-modal-panel h3 { margin: 0 0 6px; font-size: 22px; }
+  .ocr-modal-panel h3 { margin: 0 0 4px; font-size: 18px; }
+  .ocr-modal-panel > .hint { font-size: 13px; margin: 0 0 8px; }
   .ocr-crop-wrap {
     position: relative;
-    margin: 10px 0 12px;
+    margin: 6px 0 10px;
     background: #1f1b17;
     border-radius: 12px;
     overflow: hidden;
     touch-action: none;
     user-select: none;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    max-height: min(48vh, 420px);
   }
-  .ocr-crop-wrap canvas { display: block; width: 100%; height: auto; cursor: crosshair; }
+  .ocr-crop-wrap canvas {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: min(48vh, 420px);
+    cursor: crosshair;
+  }
+  @media (max-width: 560px) {
+    .ocr-modal-panel {
+      width: min(100%, 420px);
+      max-height: min(82vh, 640px);
+      padding: 12px;
+    }
+    .ocr-crop-wrap,
+    .ocr-crop-wrap canvas {
+      max-height: min(42vh, 340px);
+    }
+  }
   .ocr-crop-box {
     position: absolute;
     border: 2px solid #fff;
@@ -795,7 +833,8 @@
       <div class="page-edit">
       <div class="extra" data-extra="photo2">
       <button type="button" class="btn" id="photoBtn2">사진으로 글 넣기</button>
-      <input class="file" id="photoFile2" type="file" accept="image/*">
+      <input class="file" id="photoFile2" type="file" accept="image/*" multiple>
+      <p class="hint" id="photoHint2">본문은 사진 최대 2장까지 한 번에 고를 수 있어요. 두 번째 장은 이어 붙입니다.</p>
       <p class="status" id="photoStatus2" aria-live="polite"></p>
     </div>
     <label class="field" for="t2">들어갈 내용</label>
@@ -1341,7 +1380,11 @@ const ocrCrop = {
   source: null,
   box: null,
   drag: null,
-  bitmap: null
+  bitmap: null,
+  append: false,
+  queue: [],
+  index: 1,
+  total: 1
 };
 
 function setCropBoxCss() {
@@ -1395,12 +1438,17 @@ function openOcrCrop(page, sourceCanvas) {
     h: Math.max(1, canvas.height - padY * 2)
   };
   $("ocrCropStatus").textContent = "";
+  if (ocrCrop.total > 1) {
+    $("ocrCropTitle").textContent = "읽을 글자 고르기 (" + ocrCrop.index + "/" + ocrCrop.total + ")";
+  } else {
+    $("ocrCropTitle").textContent = "읽을 글자 고르기";
+  }
   $("ocrCropGo").disabled = false;
   $("ocrCropModal").classList.remove("hidden");
   requestAnimationFrame(setCropBoxCss);
 }
 
-function closeOcrCrop() {
+function closeOcrCrop(clearQueue) {
   $("ocrCropModal").classList.add("hidden");
   ocrCrop.source = null;
   ocrCrop.drag = null;
@@ -1408,6 +1456,13 @@ function closeOcrCrop() {
     ocrCrop.bitmap.close();
   }
   ocrCrop.bitmap = null;
+  if (clearQueue) {
+    ocrCrop.queue = [];
+    ocrCrop.append = false;
+    ocrCrop.index = 1;
+    ocrCrop.total = 1;
+  }
+  $("ocrCropTitle").textContent = "읽을 글자 고르기";
 }
 
 function cropSelectedCanvas() {
@@ -1440,13 +1495,30 @@ async function runOcrOnCrop(page, cropped) {
     if (typeof window.runKoreanOcr !== "function") throw new Error("lib");
     const text = cleanupOcrText(await window.runKoreanOcr(cropped, setStatus));
     if (!text) throw new Error("empty");
-    target.value = text;
-    closeOcrCrop();
+    if (ocrCrop.append && String(target.value || "").trim()) {
+      target.value = String(target.value).replace(/\s+$/, "") + "\n\n" + text;
+    } else {
+      target.value = text;
+    }
+    const next = ocrCrop.queue.shift();
+    closeOcrCrop(false);
+    if (next) {
+      ocrCrop.append = true;
+      ocrCrop.index += 1;
+      status.textContent = "다음 사진(" + ocrCrop.index + "/" + ocrCrop.total + ")을 준비하고 있어요…";
+      scheduleSave();
+      invalidateExport(page);
+      await refreshLivePreview(page);
+      await beginOcr(next.page, next.file, true);
+      return;
+    }
+    closeOcrCrop(true);
     status.textContent = "";
     hint.textContent = "글씨가 틀릴 수 있으니 꼭 확인하세요.";
     hint.className = "hint warn";
     scheduleSave();
     invalidateExport(page);
+    updateActionButtons();
     await refreshLivePreview(page);
   } catch (err) {
     setStatus("사진을 읽지 못했습니다. 영역을 다시 잡거나 아래에 직접 입력해 주세요.");
@@ -1454,9 +1526,12 @@ async function runOcrOnCrop(page, cropped) {
   }
 }
 
-async function beginOcr(page, file) {
+async function beginOcr(page, file, append) {
   const status = $("photoStatus" + page);
-  status.textContent = "사진을 열고 있어요…";
+  ocrCrop.append = !!append;
+  status.textContent = ocrCrop.total > 1
+    ? "사진 " + ocrCrop.index + "/" + ocrCrop.total + "을 열고 있어요…"
+    : "사진을 열고 있어요…";
   let bitmap = null;
   try {
     bitmap = await loadBitmap(file);
@@ -1467,6 +1542,13 @@ async function beginOcr(page, file) {
   } catch (err) {
     status.textContent = "사진을 열지 못했습니다. 다른 사진을 골라 주세요.";
     if (bitmap && typeof bitmap.close === "function") bitmap.close();
+    if (ocrCrop.queue.length) {
+      const next = ocrCrop.queue.shift();
+      ocrCrop.index += 1;
+      await beginOcr(next.page, next.file, true);
+    } else {
+      closeOcrCrop(true);
+    }
   }
 }
 
@@ -1501,7 +1583,7 @@ async function beginOcr(page, file) {
   });
   $("ocrCropCancel").addEventListener("click", () => {
     const page = ocrCrop.page;
-    closeOcrCrop();
+    closeOcrCrop(true);
     if (page) $("photoStatus" + page).textContent = "";
   });
   $("ocrCropGo").addEventListener("click", async () => {
@@ -1514,10 +1596,19 @@ async function beginOcr(page, file) {
 function wirePhoto(page) {
   $("photoBtn" + page).addEventListener("click", () => $("photoFile" + page).click());
   $("photoFile" + page).addEventListener("change", async () => {
-    const file = $("photoFile" + page).files && $("photoFile" + page).files[0];
-    $("photoFile" + page).value = "";
-    if (!file) return;
-    await beginOcr(page, file);
+    const input = $("photoFile" + page);
+    const files = Array.from(input.files || []);
+    input.value = "";
+    if (!files.length) return;
+    const max = page === 2 ? 2 : 1;
+    const picked = files.slice(0, max);
+    if (page === 2 && files.length > 2) {
+      $("photoStatus2").textContent = "본문은 사진 2장까지예요. 앞의 2장만 사용합니다.";
+    }
+    ocrCrop.queue = picked.slice(1).map((file) => ({ page, file }));
+    ocrCrop.index = 1;
+    ocrCrop.total = picked.length;
+    await beginOcr(page, picked[0], false);
   });
 }
 wirePhoto(1);
