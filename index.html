@@ -46,39 +46,49 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-    margin: 4px 0 14px;
+    gap: 10px;
+    flex-wrap: nowrap;
+    margin: 4px 0 6px;
   }
   h1.app-title {
     font-size: clamp(20px, 4.5vw, 28px);
     line-height: 1.25;
     margin: 0;
-    flex: 1 1 200px;
+    flex: 1 1 auto;
     min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    letter-spacing: -0.02em;
   }
   .app-bar-actions {
     display: flex;
     align-items: center;
-    gap: 8px;
-    flex: 1 1 auto;
-    flex-wrap: wrap;
+    gap: 6px;
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
     justify-content: flex-end;
   }
   .app-bar-actions .btn-ghost {
     width: auto;
-    min-height: 44px;
+    min-height: 40px;
     margin-top: 0;
-    font-size: 15px;
-    padding: 0 14px;
+    font-size: 14px;
+    padding: 0 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+  }
+  .app-bar-actions .btn-ghost svg {
+    width: 15px;
+    height: 15px;
+    flex: none;
   }
   .app-bar-actions .btn-reset {
     color: var(--danger);
     border-color: rgba(198, 54, 54, .55);
     background: rgba(198, 54, 54, .1);
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
     font-weight: 700;
   }
   .app-bar-actions .btn-reset:hover:not(:disabled) {
@@ -94,12 +104,14 @@
     opacity: 1;
     cursor: not-allowed;
   }
-  .app-bar-actions .btn-reset svg {
-    width: 16px;
-    height: 16px;
-    flex: none;
+  .status.app-pdf-status {
+    margin: 0;
+    min-height: 0;
   }
-  .app-pdf-status { margin: -6px 0 12px; min-height: 1.2em; }
+  .status.app-pdf-status:not(:empty) {
+    margin: 2px 0 10px;
+    min-height: 1.2em;
+  }
   .lead { margin: 0 0 18px; font-size: 17px; color: var(--muted); }
   section.box {
     background: #fff;
@@ -665,10 +677,27 @@
     .field-row input { font-size: 16px; padding: 10px 12px; min-height: 48px; }
     .page-tabs button { font-size: 13px; min-height: 46px; padding: 0 4px; }
     .page-panel { padding: 12px; }
+    .app-bar {
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+    .status.app-pdf-status:not(:empty) {
+      margin: 0 0 8px;
+    }
     .app-bar-actions .btn-ghost {
-      font-size: 14px;
-      min-height: 42px;
-      padding: 0 12px;
+      font-size: 12px;
+      min-height: 40px;
+      min-width: 40px;
+      padding: 0;
+      gap: 0;
+      justify-content: center;
+    }
+    .app-bar-actions .btn-ghost .btn-label {
+      display: none;
+    }
+    .app-bar-actions .btn-ghost svg {
+      width: 18px;
+      height: 18px;
     }
     .work-actions {
       flex-direction: column-reverse;
@@ -695,16 +724,29 @@
 
   @media (max-width: 480px) {
     .app { padding: 12px 10px 28px; }
-    .app-bar { gap: 8px; margin-bottom: 10px; }
+    .app-bar {
+      gap: 6px;
+      margin-bottom: 2px;
+      flex-wrap: nowrap;
+    }
+    h1.app-title {
+      flex: 1 1 0;
+    }
     .app-bar-actions {
-      width: 100%;
-      justify-content: stretch;
+      width: auto;
+      flex: 0 0 auto;
+      justify-content: flex-end;
     }
     .app-bar-actions .btn-ghost {
-      flex: 1 1 calc(50% - 4px);
-      justify-content: center;
-      font-size: 13px;
-      padding: 0 8px;
+      flex: 0 0 auto;
+      min-height: 36px;
+      min-width: 36px;
+      padding: 0;
+      border-radius: 10px;
+    }
+    .app-bar-actions .btn-ghost svg {
+      width: 17px;
+      height: 17px;
     }
     .field-row { grid-template-columns: 1fr; }
     .field-row > div:first-child { grid-column: auto; }
@@ -754,11 +796,14 @@
   <div class="app-bar">
     <h1 class="app-title">드림 순모임 교안 만들기</h1>
     <div class="app-bar-actions">
-      <button type="button" class="btn-ghost btn-reset" id="resetBtn" disabled>
+      <button type="button" class="btn-ghost btn-reset" id="resetBtn" disabled aria-label="초기화 하기" title="초기화 하기">
         <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
-        초기화 하기
+        <span class="btn-label">초기화 하기</span>
       </button>
-      <button type="button" class="btn-ghost" id="pdfBtn">PDF 교안 올리기</button>
+      <button type="button" class="btn-ghost btn-pdf" id="pdfBtn" aria-label="PDF 교안 올리기" title="PDF 교안 올리기">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M5 20h14"/></svg>
+        <span class="btn-label">PDF 교안 올리기</span>
+      </button>
       <input class="file" id="pdfFile" type="file" accept="application/pdf,.pdf">
     </div>
   </div>
