@@ -1701,6 +1701,13 @@ function isNewBlock(text) {
   return /^[■✓●▶]/.test(text) || /^[①②③④⑤⑥⑦⑧⑨⑩]/.test(text) || /^[0-9]+\s*[.)]/.test(text) || /^Q[.\s]/.test(text);
 }
 
+function paraText(p) {
+  return typeof p === "string" ? p : String((p && p.text) || "");
+}
+function paraPage(p) {
+  return typeof p === "string" ? 0 : Number((p && p.page) || 0);
+}
+
 async function pdfToParagraphs(data) {
   const doc = await pdfjsLib.getDocument({ data }).promise;
   const lines = [];
@@ -1745,23 +1752,27 @@ async function pdfToParagraphs(data) {
   }
   const paras = [];
   let buf = "";
+  let bufPage = 1;
   lines.forEach((ln, i) => {
-    if (!buf) { buf = ln.text; return; }
+    if (!buf) { buf = ln.text; bufPage = ln.page; return; }
     const prev = lines[i - 1];
     const prevFull = prev.x1 > (prev.maxRight - 22);
     const breakPara = ln.page !== prev.page || isNewBlock(ln.text) || !prevFull;
-    if (breakPara) { paras.push(buf.trim()); buf = ln.text; }
-    else if (shouldAttach(buf, ln.text)) buf += ln.text;
+    if (breakPara) {
+      paras.push({ text: buf.trim(), page: bufPage });
+      buf = ln.text;
+      bufPage = ln.page;
+    } else if (shouldAttach(buf, ln.text)) buf += ln.text;
     else buf += " " + ln.text;
   });
-  if (buf.trim()) paras.push(buf.trim());
+  if (buf.trim()) paras.push({ text: buf.trim(), page: bufPage });
   return paras;
 }
 
 function findHeading(paras, markers, from) {
   const list = Array.isArray(markers) ? markers : [markers];
   for (let i = from; i < paras.length; i++) {
-    const c = compact(paras[i]);
+    const c = compact(paraText(paras[i]));
     for (let m = 0; m < list.length; m++) {
       const cm = compact(list[m]);
       if (!cm) continue;
@@ -1771,7 +1782,7 @@ function findHeading(paras, markers, from) {
   return -1;
 }
 function isBigHeading(para) {
-  const t = para.trim();
+  const t = paraText(para).trim();
   if (/^■/.test(t)) return true;
   const c = compact(t);
   return CONFIG.page4End.some((w) => c.startsWith(compact(w)) || c.startsWith("■" + compact(w)));
@@ -1829,7 +1840,7 @@ function pickMetaFromPdf(paras) {
   let title = "";
   let scripture = "";
   for (let i = 0; i < Math.min(paras.length, 8); i++) {
-    const p = paras[i].trim();
+    const p = paraText(paras[i]).trim();
     if (!p || /^■/.test(p) || /^✓/.test(p)) continue;
     const m = p.match(/^\(?\s*([가-힣A-Za-z0-9]+)\s*(\d+)\s*장\s*([\d~\-–]+)\s*절?\s*\)?$/);
     if (m) {
@@ -1842,31 +1853,32 @@ function pickMetaFromPdf(paras) {
 }
 
 function isHaeseolHeading(para) {
-  return /^✓?\s*해설\s*$/.test(String(para || "").trim());
+  return /^✓?\s*해설\s*$/.test(paraText(para).trim());
 }
 function isHaeseolStop(para) {
-  const t = String(para || "").trim();
+  const t = paraText(para).trim();
   if (!t) return true;
   if (isHaeseolHeading(t)) return true;
-  // 적용·나눔·질문부터는 배경에 넣지 않음
-  if (/^✓?\s*(질문|적용|나눔)\b/.test(t)) return true;
-  if (/^(질문|적용|나눔)\s*[:：]/.test(t)) return true;
+  // 한글에는 \b가 안 먹어서 $ / 구분자로 끊음. 적용·나눔·질문부터 제외
+  if (/^✓?\s*(질문|적용|나눔)\s*$/.test(t)) return true;
+  if (/^✓?\s*(질문|적용|나눔)\s*[:：]/.test(t)) return true;
   if (/^■/.test(t)) return true;
   if (/^[①②③④⑤⑥⑦⑧⑨⑩]/.test(t)) return true;
   if (isBigHeading(t)) return true;
   return false;
 }
-/** PDF 「✓ 해설」본문만. [0]=앞장, [1]=뒷장. 적용 이후 제외 */
+/** PDF 장별 「✓ 해설」본문. [0]=1장 첫 문단, [1]=2장 둘째 문단. 적용 이후 제외 */
 function extractHaeseolBodies(paras) {
-  const bodies = [];
+  const byPage = new Map();
   for (let i = 0; i < paras.length; i++) {
     if (!isHaeseolHeading(paras[i])) continue;
+    const page = paraPage(paras[i]) || 1;
+    if (byPage.has(page)) continue;
     const parts = [];
     for (let j = i + 1; j < paras.length; j++) {
       if (isHaeseolStop(paras[j])) break;
-      // 문단 안에 적용이 붙은 경우도 잘라냄
-      let chunk = paras[j];
-      const cut = chunk.search(/\n?\s*✓?\s*적용\b/);
+      let chunk = paraText(paras[j]);
+      const cut = chunk.search(/\n\s*✓?\s*적용\s*$|\n\s*✓?\s*적용\s*[:：]|✓\s*적용\s*$|✓\s*적용\s*[:：]/);
       if (cut >= 0) {
         chunk = chunk.slice(0, cut).trim();
         if (chunk) parts.push(chunk);
@@ -1875,13 +1887,15 @@ function extractHaeseolBodies(paras) {
       parts.push(chunk);
     }
     const body = normalizeUnits(parts.join("\n\n").trim());
-    if (body) bodies.push(body);
+    if (body) byPage.set(page, body);
   }
-  return bodies;
+  const pages = Array.from(byPage.keys()).sort((a, b) => a - b);
+  return pages.map((p) => byPage.get(p));
 }
 function fillBgFromHaeseol(paras) {
   const bodies = extractHaeseolBodies(paras);
   if (!bodies.length) return { ok: false, count: 0 };
+  // 1장 해설 → 첫 문단, 2장 해설 → 둘째 문단
   $("t1").value = bodies.slice(0, 2).join("\n\n");
   return { ok: true, count: Math.min(bodies.length, 2) };
 }
@@ -1943,14 +1957,14 @@ async function fillFromPdf(file) {
     if (i4 < 0) notes.push(names(CONFIG.page4Start) + "을(를) 찾지 못했습니다.");
     if (i3 >= 0) {
       const end = i4 > i3 ? i4 : paras.length;
-      fillMedFields(3, normalizeUnits(paras.slice(i3, end).join("\n\n")));
+      fillMedFields(3, normalizeUnits(paras.slice(i3, end).map(paraText).join("\n\n")));
     }
     if (i4 >= 0) {
       let end = paras.length;
       for (let i = i4 + 1; i < paras.length; i++) {
         if (isBigHeading(paras[i])) { end = i; break; }
       }
-      fillMedFields(4, normalizeUnits(paras.slice(i4, end).join("\n\n")));
+      fillMedFields(4, normalizeUnits(paras.slice(i4, end).map(paraText).join("\n\n")));
     }
     invalidateExport();
     enterWork(1);
