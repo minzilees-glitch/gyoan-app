@@ -844,15 +844,8 @@
       <p class="status" id="pageNote1" aria-live="polite"></p>
     </div>
       <div class="page-edit">
-      <div class="extra" data-extra="photo1">
-      <p class="hint" style="margin-top:0">PDF 교안 올리기에서 「✓ 해설」두 문단을 가져옵니다. 앞장·뒷장 순입니다.</p>
-      <button type="button" class="btn-ghost" id="photoBtn1">사진으로 글 넣기</button>
-      <input class="file" id="photoFile1" type="file" accept="image/*">
-      <p class="status" id="photoStatus1" aria-live="polite"></p>
-    </div>
     <label class="field" for="t1">들어갈 내용</label>
-    <textarea id="t1" placeholder="PDF의 ✓ 해설이 여기로 들어옵니다. (앞장 문단 + 뒷장 문단)"></textarea>
-    <p class="hint" id="ocrHint1"></p>
+    <textarea id="t1" placeholder="PDF의 해설이 여기로 들어옵니다."></textarea>
     <div class="deco-row">
       <img id="decoPrev1" alt="1장 데코 미리보기">
       <div class="deco-empty hidden" id="decoEmpty1">그림 없음</div>
@@ -1372,8 +1365,7 @@ function readImageFile(file) {
 
 FIELD_IDS.forEach((id) => {
   const onField = () => {
-    if (id === "t1") $("ocrHint1").textContent = "";
-    if (id === "t2") $("ocrHint2").textContent = "";
+    if (id === "t2" && $("ocrHint2")) $("ocrHint2").textContent = "";
     scheduleSave();
     updateActionButtons();
   };
@@ -1658,7 +1650,6 @@ function wirePhoto(page) {
     await beginOcr(page, picked[0], false);
   });
 }
-wirePhoto(1);
 wirePhoto(2);
 
 function wireDeco(n) {
@@ -1857,13 +1848,15 @@ function isHaeseolStop(para) {
   const t = String(para || "").trim();
   if (!t) return true;
   if (isHaeseolHeading(t)) return true;
+  // 적용·나눔·질문부터는 배경에 넣지 않음
   if (/^✓?\s*(질문|적용|나눔)\b/.test(t)) return true;
+  if (/^(질문|적용|나눔)\s*[:：]/.test(t)) return true;
   if (/^■/.test(t)) return true;
   if (/^[①②③④⑤⑥⑦⑧⑨⑩]/.test(t)) return true;
   if (isBigHeading(t)) return true;
   return false;
 }
-/** PDF 「✓ 해설」본문들. [0]=앞장 첫 문단, [1]=뒷장 둘째 문단 */
+/** PDF 「✓ 해설」본문만. [0]=앞장, [1]=뒷장. 적용 이후 제외 */
 function extractHaeseolBodies(paras) {
   const bodies = [];
   for (let i = 0; i < paras.length; i++) {
@@ -1871,7 +1864,15 @@ function extractHaeseolBodies(paras) {
     const parts = [];
     for (let j = i + 1; j < paras.length; j++) {
       if (isHaeseolStop(paras[j])) break;
-      parts.push(paras[j]);
+      // 문단 안에 적용이 붙은 경우도 잘라냄
+      let chunk = paras[j];
+      const cut = chunk.search(/\n?\s*✓?\s*적용\b/);
+      if (cut >= 0) {
+        chunk = chunk.slice(0, cut).trim();
+        if (chunk) parts.push(chunk);
+        break;
+      }
+      parts.push(chunk);
     }
     const body = normalizeUnits(parts.join("\n\n").trim());
     if (body) bodies.push(body);
@@ -1882,9 +1883,6 @@ function fillBgFromHaeseol(paras) {
   const bodies = extractHaeseolBodies(paras);
   if (!bodies.length) return { ok: false, count: 0 };
   $("t1").value = bodies.slice(0, 2).join("\n\n");
-  $("ocrHint1").textContent = bodies.length >= 2
-    ? "PDF 해설 2문단을 넣었어요. (앞장 → 뒷장)"
-    : "PDF 해설 1문단만 찾았어요. 뒷장은 직접 확인해 주세요.";
   return { ok: true, count: Math.min(bodies.length, 2) };
 }
 
@@ -2503,10 +2501,8 @@ $("resetBtn").addEventListener("click", () => {
     if (note) note.textContent = "";
   }
   showReviewHint("");
-  $("ocrHint1").textContent = "";
-  $("ocrHint2").textContent = "";
-  $("photoStatus1").textContent = "";
-  $("photoStatus2").textContent = "";
+  if ($("ocrHint2")) $("ocrHint2").textContent = "";
+  if ($("photoStatus2")) $("photoStatus2").textContent = "";
   $("pdfStatus").textContent = "";
   $("makeStatus").textContent = "";
   setAutoDate(upcomingMeetingDate());
